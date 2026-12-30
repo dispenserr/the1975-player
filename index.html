@@ -128,7 +128,7 @@
     .pick-name { font-size: 16px; font-weight: 700; color: #fff; margin-top: 1px; line-height: 1.2; }
     .pick-desc { font-size: 12.5px; color: rgba(255,255,255,0.86); margin-top: 2px; }
 
-    /* Square Cards (Fixed for iOS Grid Width) */
+    /* Square Cards */
     .sq-card { flex: 0 0 42vw; max-width: 164px; min-width: 0; scroll-snap-align: start; cursor: pointer; }
     .sq-card .art-box { aspect-ratio: 1 / 1; width: 100%; border-radius: 9px; margin-bottom: 6px; }
     .sq-label {
@@ -139,7 +139,7 @@
     .sq-sub { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .star-gold { color: var(--gold); font-size: 11px; margin-left: 3px; }
 
-    /* Library 3-col Grid (Fixed minmax so columns never overflow screen) */
+    /* Library 3-col Grid */
     .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 10px; margin-top: 8px; width: 100%; }
     .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; margin-top: 8px; width: 100%; }
     .grid-3 .sq-card, .grid-2 .sq-card { max-width: none; min-width: 0; width: 100%; }
@@ -177,7 +177,7 @@
       display: inline-flex; align-items: center; justify-content: center; gap: 6px;
     }
     .am-btn.primary { background: var(--am-red); color: #fff; }
-    .am-btn.sm { padding: 7px 14px; font-size: 13px; border-radius: 999px; background: rgba(255,255,255,0.12); color: #fff; }
+    .am-btn.sm { padding: 9px 14px; font-size: 13.5px; border-radius: 999px; background: rgba(255,255,255,0.12); color: #fff; }
     .am-btn:active { opacity: 0.72; }
 
     /* Track Rows */
@@ -285,10 +285,10 @@
     .lyr-line.near { filter: blur(0.6px); color: rgba(255,255,255,0.52); }
     .lyr-fab {
       position: fixed; right: 20px; bottom: calc(var(--safe-bot) + 236px);
-      width: 38px; height: 38px; border-radius: 50%;
+      width: 40px; height: 40px; border-radius: 50%;
       border: 0.5px solid rgba(255,255,255,0.22);
       background: rgba(255,255,255,0.18); color: #fff;
-      font-size: 15px; display: none; place-items: center; cursor: pointer;
+      font-size: 16px; display: none; place-items: center; cursor: pointer;
       backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); z-index: 48;
     }
     .lyr-fab.show { display: grid; }
@@ -314,7 +314,6 @@
     .modal h3 { margin: 0 0 6px; font-size: 20px; }
     .modal p { margin: 0 0 14px; font-size: 13.5px; color: var(--muted); line-height: 1.45; }
     .field { width: 100%; padding: 12px 13px; border-radius: 10px; border: none; background: rgba(118,118,128,0.24); color: #fff; font-size: 15px; margin-bottom: 10px; outline: none; }
-    textarea.field { min-height: 170px; resize: vertical; font-family: inherit; }
 
     .toast {
       position: fixed; top: calc(var(--safe-top) + 12px); left: 50%; transform: translateX(-50%);
@@ -333,6 +332,7 @@
   <audio id="audio" preload="metadata" playsinline></audio>
   <input type="file" id="singleUpload" accept="audio/*,.mp3,.m4a,.wav,.flac" hidden />
   <input type="file" id="batchUpload" accept="audio/*,.mp3,.m4a,.wav,.flac" multiple hidden />
+  <input type="file" id="lrcUpload" accept=".lrc,.txt,text/plain" hidden />
 
   <div class="app">
     <header class="topbar">
@@ -404,7 +404,7 @@
       </div>
 
       <div class="np-stage" id="npStage"></div>
-      <button class="lyr-fab" id="lyrEditFab" title="Edit lyrics">✎</button>
+      <button class="lyr-fab" id="lyrUploadFab" title="Upload .lrc file">↑</button>
 
       <div class="np-controls-block">
         <input type="range" class="np-range" id="seekBar" min="0" max="100" step="0.1" value="0" />
@@ -558,7 +558,6 @@
         }
       } catch {}
 
-      // Fallback search with 2013 debut filter
       for (const alb of ALBUMS) {
         if (state.covers[alb.id]) continue;
         try {
@@ -643,7 +642,7 @@
     };
     async function signOut() { await sb.auth.signOut(); audio.pause(); closeModal(); }
 
-    // Upload Single & Batch
+    // Upload Single & Batch MP3
     async function uploadTrackFile(trackId, file) {
       if (!state.session) { toast('Sign in first'); return false; }
       const t = TRACK_MAP[trackId]; if (!t || !file) return false;
@@ -699,14 +698,44 @@
       state.pendingBatchAlbumId = null;
     };
 
-    // Lyrics Parser
+    // Upload .lrc Lyrics File
+    function pickLrcUpload() {
+      if (!state.currentId) return toast('Play a song first');
+      const i = document.getElementById('lrcUpload');
+      i.value = '';
+      i.click();
+    }
+    document.getElementById('lrcUpload').onchange = async (e) => {
+      const f = e.target.files?.[0];
+      if (!f || !state.currentId) return;
+      const text = await f.text();
+      state.lyrics[state.currentId] = text;
+      store.set('t1975_lyrics', state.lyrics);
+      state.parsedLyrics = parseLyrics(text);
+      state.activeLyrIdx = state.parsedLyrics.length ? 0 : -1;
+      state.npMode = 'lyrics';
+      renderNpStage();
+      toast(`Loaded ${f.name}`);
+    };
+    function removeCurrentLyrics() {
+      if (!state.currentId) return;
+      delete state.lyrics[state.currentId];
+      store.set('t1975_lyrics', state.lyrics);
+      state.parsedLyrics = [];
+      state.activeLyrIdx = -1;
+      renderNpStage();
+      closeModal();
+      toast('Lyrics removed');
+    }
+
+    // Lyrics Parser (.lrc timestamps supported)
     function parseLyrics(raw) {
       if (!raw || !raw.trim()) return [];
       const out = [];
       raw.split(/\r?\n/).forEach(line => {
         const m = line.match(/^\[(\d+):(\d+(?:\.\d+)?)\]\s*(.*)$/);
         if (m) out.push({ t: parseInt(m[1],10)*60 + parseFloat(m[2]), text: m[3].trim() || '•' });
-        else if (line.trim()) out.push({ t: null, text: line.trim() });
+        else if (line.trim() && !line.trim().startsWith('[')) out.push({ t: null, text: line.trim() });
       });
       return out;
     }
@@ -810,7 +839,7 @@
       head.style.display = state.npMode === 'art' ? 'none' : 'flex';
       document.getElementById('modeLyricsBtn').classList.toggle('on', state.npMode === 'lyrics');
       document.getElementById('modeQueueBtn').classList.toggle('on', state.npMode === 'queue');
-      document.getElementById('lyrEditFab').classList.toggle('show', state.npMode === 'lyrics' && document.getElementById('npSheet').classList.contains('open'));
+      document.getElementById('lyrUploadFab').classList.toggle('show', state.npMode === 'lyrics' && document.getElementById('npSheet').classList.contains('open'));
 
       if (state.npMode === 'art') {
         stage.innerHTML = `<div class="np-art-center">
@@ -852,7 +881,7 @@
               const cls = i === state.activeLyrIdx ? 'active' : Math.abs(i - state.activeLyrIdx) === 1 ? 'near' : '';
               return `<div class="lyr-line ${cls}" onclick="seekLyric(${i})">${esc(l.text)}</div>`;
             }).join('')}</div>`
-          : `<div class="empty" style="padding-top:60px;font-size:16px;">No lyrics yet.<br><br><button class="am-btn sm" onclick="openLyricsEditor()">Paste .lrc or Lyrics</button></div>`;
+          : `<div class="empty" style="padding-top:70px;font-size:16px;">No lyrics loaded yet.<br><br><button class="am-btn sm" onclick="pickLrcUpload()">↑ Upload .lrc File</button></div>`;
       }
     }
 
@@ -908,36 +937,19 @@
     function openMoreMenu() {
       const t = TRACK_MAP[state.currentId]; if (!t) return;
       const up = !!state.cloudMap[t.id];
+      const hasLyr = !!state.lyrics[t.id];
       openModal(`
         <h3>${esc(t.title)}</h3>
         <p>The 1975 · ${esc(albumOf(t.albumId).title)}</p>
         <div style="display:flex;flex-direction:column;gap:8px;">
           <button class="am-btn sm" onclick="closeModal();pickUpload('${t.id}')">↑ ${up ? 'Replace' : 'Upload'} MP3</button>
-          <button class="am-btn sm" onclick="closeModal();openLyricsEditor()">Edit / Paste Lyrics (.lrc)</button>
+          <button class="am-btn sm" onclick="closeModal();pickLrcUpload()">↑ ${hasLyr ? 'Replace' : 'Upload'} .lrc Lyrics File</button>
+          ${hasLyr ? `<button class="am-btn sm" style="color:#ff8a8a;" onclick="removeCurrentLyrics()">Remove Lyrics</button>` : ''}
           <button class="am-btn sm" onclick="closeModal();openAddToPlaylist('${t.id}')">Add to Playlist</button>
           <button class="am-btn sm" onclick="closeModal();openSleepModal()">Sleep Timer</button>
-          ${up ? `<button class="am-btn sm" style="color:#ff6961;" onclick="deleteTrackCloud('${t.id}')">Remove from Cloud</button>` : ''}
+          ${up ? `<button class="am-btn sm" style="color:#ff6961;" onclick="deleteTrackCloud('${t.id}')">Remove MP3 from Cloud</button>` : ''}
         </div>
       `);
-    }
-    function openLyricsEditor() {
-      if (!state.currentId) return;
-      openModal(`
-        <h3>Lyrics</h3>
-        <p>Paste plain lyrics or timestamped <b>.lrc</b> lines.</p>
-        <textarea class="field" id="lyrText" placeholder="[00:12.00] First line...">${esc(state.lyrics[state.currentId] || '')}</textarea>
-        <div style="display:flex;gap:8px;">
-          <button class="am-btn" style="flex:1;color:#fff;background:rgba(255,255,255,0.14);" onclick="closeModal()">Cancel</button>
-          <button class="am-btn primary" style="flex:1;" onclick="saveLyrics()">Save</button>
-        </div>
-      `);
-    }
-    function saveLyrics() {
-      state.lyrics[state.currentId] = document.getElementById('lyrText').value;
-      store.set('t1975_lyrics', state.lyrics);
-      state.parsedLyrics = parseLyrics(state.lyrics[state.currentId]);
-      state.activeLyrIdx = state.parsedLyrics.length ? 0 : -1;
-      state.npMode = 'lyrics'; renderNpStage(); closeModal(); toast('Lyrics saved');
     }
     function openAddToPlaylist(trackId = '') {
       openModal(`
@@ -1191,7 +1203,7 @@
     document.getElementById('pillPlusBtn').onclick = () => openAddToPlaylist('');
     document.getElementById('pillSyncBtn').onclick = async () => { await loadCloudTracks(); toast('Synced cloud library'); };
     document.getElementById('openNpBtn').onclick = () => { updateNowPlaying(); document.getElementById('npSheet').classList.add('open'); renderNpStage(); };
-    document.getElementById('closeNpBtn').onclick = () => { document.getElementById('npSheet').classList.remove('open'); document.getElementById('lyrEditFab').classList.remove('show'); };
+    document.getElementById('closeNpBtn').onclick = () => { document.getElementById('npSheet').classList.remove('open'); document.getElementById('lyrUploadFab').classList.remove('show'); };
     document.getElementById('miniPlayBtn').onclick = togglePlay;
     document.getElementById('miniNextBtn').onclick = () => playNext(true);
     document.getElementById('playBtn').onclick = togglePlay;
@@ -1202,7 +1214,7 @@
     document.getElementById('modeLyricsBtn').onclick = () => setNpMode(state.npMode === 'lyrics' ? 'art' : 'lyrics');
     document.getElementById('modeQueueBtn').onclick = () => setNpMode(state.npMode === 'queue' ? 'art' : 'queue');
     document.getElementById('sleepBtn').onclick = openSleepModal;
-    document.getElementById('lyrEditFab').onclick = openLyricsEditor;
+    document.getElementById('lyrUploadFab').onclick = pickLrcUpload;
 
     loadOfficialCovers();
     initAuth();
