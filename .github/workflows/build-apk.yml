@@ -107,35 +107,38 @@ jobs:
 
       - name: Generate Android app icons from icon.png
         run: |
-          if [ -f icon.png ]; then
-            python3 -m pip install -q pillow
-            python3 - << 'EOF'
-            from PIL import Image, ImageDraw
-            import os
+          python3 -m pip install -q --break-system-packages pillow || python3 -m pip install -q pillow
+          python3 - << 'EOF'
+          from PIL import Image, ImageDraw
+          import os
 
-            src = Image.open("icon.png").convert("RGBA")
-            sizes = {
-                "mipmap-mdpi": 48,
-                "mipmap-hdpi": 72,
-                "mipmap-xhdpi": 96,
-                "mipmap-xxhdpi": 144,
-                "mipmap-xxxhdpi": 192,
-            }
-            for folder, sz in sizes.items():
-                out_dir = os.path.join("android/app/src/main/res", folder)
-                os.makedirs(out_dir, exist_ok=True)
-                img = src.resize((sz, sz), Image.LANCZOS)
-                img.save(os.path.join(out_dir, "ic_launcher.png"))
-                img.save(os.path.join(out_dir, "ic_launcher_foreground.png"))
+          if not os.path.exists("icon.png"):
+              print("No icon.png found, skipping custom icons.")
+              raise SystemExit(0)
 
-                mask = Image.new("L", (sz, sz), 0)
-                draw = ImageDraw.Draw(mask)
-                draw.ellipse((0, 0, sz - 1, sz - 1), fill=255)
-                rnd = Image.new("RGBA", (sz, sz), (0, 0, 0, 0))
-                rnd.paste(img, (0, 0), mask)
-                rnd.save(os.path.join(out_dir, "ic_launcher_round.png"))
-            EOF
-          fi
+          src = Image.open("icon.png").convert("RGBA")
+          sizes = {
+              "mipmap-mdpi": 48,
+              "mipmap-hdpi": 72,
+              "mipmap-xhdpi": 96,
+              "mipmap-xxhdpi": 144,
+              "mipmap-xxxhdpi": 192,
+          }
+          for folder, sz in sizes.items():
+              out_dir = os.path.join("android/app/src/main/res", folder)
+              os.makedirs(out_dir, exist_ok=True)
+              img = src.resize((sz, sz), Image.LANCZOS)
+              img.save(os.path.join(out_dir, "ic_launcher.png"))
+              img.save(os.path.join(out_dir, "ic_launcher_foreground.png"))
+
+              mask = Image.new("L", (sz, sz), 0)
+              draw = ImageDraw.Draw(mask)
+              draw.ellipse((0, 0, sz - 1, sz - 1), fill=255)
+              rnd = Image.new("RGBA", (sz, sz), (0, 0, 0, 0))
+              rnd.paste(img, (0, 0), mask)
+              rnd.save(os.path.join(out_dir, "ic_launcher_round.png"))
+          print("Custom Android icons generated.")
+          EOF
 
       - name: Build Debug APK
         working-directory: android
