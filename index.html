@@ -10,6 +10,7 @@
   <link rel="apple-touch-icon" href="icon.png" />
   <title>Apple Music — The 1975</title>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://www.youtube.com/iframe_api" async></script>
   <style>
     :root {
       --bg: #000000;
@@ -78,6 +79,10 @@
       padding: 2px 18px calc(162px + var(--safe-bot));
     }
     .content::-webkit-scrollbar { display: none; }
+    .content.watch-active {
+      display: flex; flex-direction: column; overflow: hidden;
+      padding: 4px 16px calc(150px + var(--safe-bot));
+    }
 
     .sec-head { display: flex; align-items: center; justify-content: space-between; margin: 18px 0 11px; }
     .sec-title { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; display: inline-flex; align-items: center; gap: 4px; }
@@ -186,8 +191,39 @@
     .era-card .name { font-size: 20px; font-weight: 700; margin-top: 2px; }
     .era-card .sub { font-size: 12.5px; color: rgba(255,255,255,0.78); }
 
-    /* Floating Mini-Player + 5-Tab Liquid Glass Pill Dock */
-    .dock { position: fixed; left: 14px; right: 14px; bottom: calc(var(--safe-bot) + 8px); z-index: 25; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+    /* Watch Party (YouTube Jamming) Tab */
+    .watch-screen { display: flex; flex-direction: column; height: 100%; min-height: 0; gap: 10px; }
+    .watch-url-row { display: flex; gap: 8px; flex-shrink: 0; }
+    .watch-url-in { flex: 1; padding: 10px 13px; border-radius: 12px; border: 0.5px solid rgba(255,255,255,0.14); background: #1c1c1e; color: #fff; font-size: 14px; outline: none; min-width: 0; }
+    .watch-url-in::placeholder { color: rgba(235,235,245,0.45); }
+    .watch-player-wrap {
+      position: relative; width: 100%; aspect-ratio: 16 / 9; flex-shrink: 0;
+      border-radius: 14px; overflow: hidden; background: #111113;
+      border: 0.5px solid rgba(255,255,255,0.14); box-shadow: 0 12px 30px rgba(0,0,0,0.55);
+    }
+    .watch-player-wrap iframe { width: 100%; height: 100%; border: 0; display: block; }
+    .watch-placeholder {
+      position: absolute; inset: 0; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; text-align: center;
+      padding: 18px; color: var(--muted); font-size: 13.5px; gap: 6px;
+      pointer-events: none;
+    }
+    .watch-placeholder strong { color: #fff; font-size: 16px; }
+    .watch-room-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 8px 12px; border-radius: 12px; background: rgba(255,255,255,0.08);
+      border: 0.5px solid rgba(255,255,255,0.1); flex-shrink: 0; font-size: 12.5px;
+    }
+    .watch-chat {
+      flex: 1; min-height: 0; display: flex; flex-direction: column;
+      background: rgba(28,28,30,0.65); border: 0.5px solid rgba(255,255,255,0.1);
+      border-radius: 16px; padding: 10px 12px; overflow: hidden;
+    }
+    .watch-chat-msgs { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-bottom: 6px; -webkit-overflow-scrolling: touch; }
+    .watch-chat-msgs::-webkit-scrollbar { display: none; }
+
+    /* Floating Mini-Player + 6-Tab Liquid Glass Pill Dock */
+    .dock { position: fixed; left: 10px; right: 10px; bottom: calc(var(--safe-bot) + 8px); z-index: 25; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
     .mini-player, .tabbar { pointer-events: auto; }
     .mini-player {
       display: none; align-items: center; gap: 8px;
@@ -207,14 +243,14 @@
     .mini-btn:active { opacity: 0.6; }
 
     .tabbar {
-      display: grid; grid-template-columns: repeat(5, 1fr);
-      padding: 5px; border-radius: 999px;
+      display: grid; grid-template-columns: repeat(6, 1fr);
+      padding: 5px 4px; border-radius: 999px;
       background: var(--glass); border: 0.5px solid rgba(255,255,255,0.16);
       backdrop-filter: blur(38px) saturate(190%); -webkit-backdrop-filter: blur(38px) saturate(190%);
       box-shadow: 0 12px 32px rgba(0,0,0,0.62);
     }
-    .tab-btn { border: none; background: transparent; color: rgba(255,255,255,0.82); padding: 6px 2px; border-radius: 999px; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 10px; font-weight: 500; }
-    .tab-btn svg { width: 21px; height: 21px; }
+    .tab-btn { border: none; background: transparent; color: rgba(255,255,255,0.82); padding: 6px 1px; border-radius: 999px; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 9.5px; font-weight: 500; min-width: 0; }
+    .tab-btn svg { width: 20px; height: 20px; }
     .tab-btn.active { background: rgba(255,255,255,0.13); color: var(--ios-blue); }
 
     /* Full Now Playing Sheet */
@@ -258,7 +294,7 @@
     .q-item-s { font-size: 13px; color: rgba(255,255,255,0.58); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .q-grip { color: rgba(255,255,255,0.34); font-size: 18px; }
 
-    /* Jam Chat (Live under the song) */
+    /* Jam Chat (shared styling for song chat + watch party chat) */
     .jam-panel { display: flex; flex-direction: column; height: 100%; min-height: 220px; }
     .jam-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border-radius: 14px; background: rgba(255,255,255,0.1); margin-bottom: 10px; flex-shrink: 0; }
     .jam-members { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; }
@@ -267,18 +303,32 @@
     .jam-msg { display: flex; align-items: flex-start; gap: 8px; max-width: 92%; }
     .jam-msg.me { align-self: flex-end; flex-direction: row-reverse; }
     .jam-av { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 700; color: #fff; flex-shrink: 0; }
-    .jam-bubble { background: rgba(255,255,255,0.14); padding: 8px 12px; border-radius: 15px; font-size: 14px; line-height: 1.35; }
+    .jam-bubble { background: rgba(255,255,255,0.14); padding: 8px 12px; border-radius: 15px; font-size: 14px; line-height: 1.35; word-break: break-word; }
     .jam-msg.me .jam-bubble { background: rgba(50,145,255,0.75); }
     .jam-meta { font-size: 10.5px; color: rgba(255,255,255,0.58); margin-bottom: 2px; font-weight: 600; }
     .jam-input-row { display: flex; gap: 8px; padding-top: 8px; flex-shrink: 0; }
-    .jam-input { flex: 1; padding: 10px 13px; border-radius: 999px; border: 0.5px solid rgba(255,255,255,0.2); background: rgba(255,255,255,0.12); color: #fff; font-size: 14px; outline: none; }
+    .jam-input { flex: 1; padding: 10px 13px; border-radius: 999px; border: 0.5px solid rgba(255,255,255,0.2); background: rgba(255,255,255,0.12); color: #fff; font-size: 14px; outline: none; min-width: 0; }
     .jam-input::placeholder { color: rgba(255,255,255,0.5); }
 
-    /* Synced Lyrics */
-    .lyr-wrap { padding: 14px 0 42px; }
-    .lyr-line { font-size: 29px; font-weight: 700; line-height: 1.24; letter-spacing: -0.025em; margin: 0 0 18px; color: rgba(255,255,255,0.34); filter: blur(1.5px); transition: all 0.25s ease; cursor: pointer; }
-    .lyr-line.active { color: #ffffff; filter: blur(0); }
-    .lyr-line.near { filter: blur(0.6px); color: rgba(255,255,255,0.52); }
+    /* Synced Lyrics — ZERO filter:blur() so NO purple line on iOS Safari! */
+    .lyr-wrap { padding: 14px 0 42px; border: 0; outline: 0; background: transparent; }
+    .lyr-line {
+      font-size: 28px; font-weight: 700; line-height: 1.24; letter-spacing: -0.02em;
+      margin: 0 0 12px; padding: 8px 10px; border-radius: 12px;
+      border: 0; outline: 0; background: transparent; box-shadow: none;
+      color: rgba(255,255,255,0.34);
+      transform-origin: left center;
+      transition: color 0.25s ease, opacity 0.25s ease, transform 0.25s ease;
+      cursor: pointer;
+    }
+    .lyr-line.active { color: #ffffff; opacity: 1; transform: scale(1.02); }
+    .lyr-line.near { color: rgba(255,255,255,0.56); opacity: 0.92; }
+    @keyframes lyricPulseGlow {
+      0% { background: rgba(250, 45, 72, 0.36); transform: scale(1.03); }
+      65% { background: rgba(250, 45, 72, 0.14); transform: scale(1.015); }
+      100% { background: transparent; transform: scale(1); }
+    }
+    .lyr-line.jam-pulse { color: #fff !important; opacity: 1 !important; animation: lyricPulseGlow 2.4s ease-out forwards; }
     .lyr-fab {
       position: fixed; right: 20px; bottom: calc(var(--safe-bot) + 236px);
       width: 40px; height: 40px; border-radius: 50%;
@@ -371,6 +421,10 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M8.5 8.5a5 5 0 0 0 0 7m7-7a5 5 0 0 1 0 7M5.5 5.5a9.2 9.2 0 0 0 0 13m13-13a9.2 9.2 0 0 1 0 13"/></svg>
           <span>Eras</span>
         </button>
+        <button class="tab-btn" data-tab="watch">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="2.5" y="5" width="19" height="14" rx="4"/><path d="M10 9l5 3-5 3V9z" fill="currentColor" stroke="none"/></svg>
+          <span>Watch</span>
+        </button>
         <button class="tab-btn" data-tab="library">
           <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 4h12v2H6V4zm-2 4h16v2H4V8zm0 4h16a1 1 0 0 1 1 1v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a1 1 0 0 1 1-1zm8.5 2.5v3.2a1.7 1.7 0 1 0 1.3 1.6v-3.5l2.7-.7v-1.6l-4 1z"/></svg>
           <span>Library</span>
@@ -436,12 +490,12 @@
     </div>
   </div>
 
-  <!-- Profile Creation Modal (replaces login) -->
+  <!-- Profile Creation Modal -->
   <div class="modal-bg" id="profileModal">
     <div class="modal">
       <div class="modal-grab"></div>
       <h3>Create Your Profile</h3>
-      <p>No password needed. Your name & color appear when you jam and chat live under songs.</p>
+      <p>No password needed. Your name & color appear when you jam, watch movies together, and chat live.</p>
       <input class="field" id="profName" placeholder="Your name (e.g. Dip)" maxlength="24" />
       <div class="swatches" id="profSwatches"></div>
       <button class="am-btn primary" style="width:100%;" id="saveProfBtn">Save Profile</button>
@@ -462,37 +516,24 @@
     const SVG_MINI_PLAY = '<svg viewBox="0 0 24 24" width="21" height="21" fill="currentColor"><path d="M7 5.2v13.6a1 1 0 0 0 1.5.86l11-6.8a1 1 0 0 0 0-1.72l-11-6.8A1 1 0 0 0 7 5.2z"/></svg>';
     const SVG_MINI_PAUSE = '<svg viewBox="0 0 24 24" width="21" height="21" fill="currentColor"><rect x="6" y="4.5" width="4.2" height="15" rx="1.2"/><rect x="13.8" y="4.5" width="4.2" height="15" rx="1.2"/></svg>';
     const SVG_TIMER = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 1.5M9 2h6"/></svg>';
-
-    // Official 2013 debut cover URL verified from Wikipedia as guaranteed fallback
     const DEBUT_2013_COVER = 'https://upload.wikimedia.org/wikipedia/en/b/b3/The_1975_debut_album_cover.jpg';
 
     const ALBUMS = [
-      {
-        id: 'self-titled', appleId: 1440855600, altAppleId: 1440818989, title: 'The 1975', short: 'The 1975', year: 2013, fallbackCover: DEBUT_2013_COVER,
-        tracks: ['The 1975','The City','M.O.N.E.Y.','Chocolate','Sex','Talk!','An Encounter','Heart Out','Settle Down','Robbers','Girls','12','She Way Out','Menswear','Pressure','Is There Somebody Who Can Watch You']
-      },
-      {
-        id: 'iliwys', appleId: 1440832181, title: 'I Like It When You Sleep, for You Are So Beautiful yet So Unaware of It', short: 'I Like It When You Sleep...', year: 2016,
-        tracks: ['The 1975','Love Me','UGH!','A Change of Heart',"She's American",'If I Believe You','Please Be Naked','Lostmyhead','The Ballad of Me and My Brain','Somebody Else','Loving Someone','I Like It When You Sleep, for You Are So Beautiful yet So Unaware of It','The Sound','This Must Be My Dream','Paris','Nana','She Lays Down']
-      },
-      {
-        id: 'abiior', appleId: 1435546528, title: 'A Brief Inquiry into Online Relationships', short: 'A Brief Inquiry...', year: 2018,
-        tracks: ['The 1975','Give Yourself a Try','TOOTIMETOOTIMETOOTIME','How to Draw / Petrichor','Love It If We Made It','Be My Mistake','Sincerity Is Scary','I Like America & America Likes Me','The Man Who Married a Robot / Love Theme','Inside Your Mind',"It's Not Living (If It's Not with You)",'Surrounded by Heads and Bodies','Mine',"I Couldn't Be More in Love",'I Always Wanna Die (Sometimes)']
-      },
-      {
-        id: 'noacf', appleId: 1473599936, title: 'Notes on a Conditional Form', short: 'Notes on a Conditional Form', year: 2020,
-        tracks: ['The 1975','People','The End (Music for Cars)','Frail State of Mind','Streaming','The Birthday Party','Yeah I Know','Then Because She Goes','Jesus Christ 2005 God Bless America','Roadkill','Me & You Together Song',"I Think There's Something You Should Know",'Nothing Revealed / Everything Denied','Tonight (I Wish I Was Your Boy)','Shiny Collarbone',"If You're Too Shy (Let Me Know)",'Playing on My Mind','Having No Head','What Should I Say','Bagsy Not in Net',"Don't Worry",'Guys']
-      },
-      {
-        id: 'bfiafl', appleId: 1850018862, title: 'Being Funny in a Foreign Language', short: 'Being Funny in a Foreign Language', year: 2022,
-        tracks: ['The 1975','Happiness','Looking for Somebody (To Love)','Part of the Band','Oh Caroline',"I'm in Love with You",'All I Need to Hear','Wintering','Human Too','About You','When We Are Together']
-      }
+      { id:'self-titled', appleId:1440855600, altAppleId:1440818989, title:'The 1975', short:'The 1975', year:2013, fallbackCover:DEBUT_2013_COVER,
+        tracks:['The 1975','The City','M.O.N.E.Y.','Chocolate','Sex','Talk!','An Encounter','Heart Out','Settle Down','Robbers','Girls','12','She Way Out','Menswear','Pressure','Is There Somebody Who Can Watch You'] },
+      { id:'iliwys', appleId:1440832181, title:'I Like It When You Sleep, for You Are So Beautiful yet So Unaware of It', short:'I Like It When You Sleep...', year:2016,
+        tracks:['The 1975','Love Me','UGH!','A Change of Heart',"She's American",'If I Believe You','Please Be Naked','Lostmyhead','The Ballad of Me and My Brain','Somebody Else','Loving Someone','I Like It When You Sleep, for You Are So Beautiful yet So Unaware of It','The Sound','This Must Be My Dream','Paris','Nana','She Lays Down'] },
+      { id:'abiior', appleId:1435546528, title:'A Brief Inquiry into Online Relationships', short:'A Brief Inquiry...', year:2018,
+        tracks:['The 1975','Give Yourself a Try','TOOTIMETOOTIMETOOTIME','How to Draw / Petrichor','Love It If We Made It','Be My Mistake','Sincerity Is Scary','I Like America & America Likes Me','The Man Who Married a Robot / Love Theme','Inside Your Mind',"It's Not Living (If It's Not with You)",'Surrounded by Heads and Bodies','Mine',"I Couldn't Be More in Love",'I Always Wanna Die (Sometimes)'] },
+      { id:'noacf', appleId:1473599936, title:'Notes on a Conditional Form', short:'Notes on a Conditional Form', year:2020,
+        tracks:['The 1975','People','The End (Music for Cars)','Frail State of Mind','Streaming','The Birthday Party','Yeah I Know','Then Because She Goes','Jesus Christ 2005 God Bless America','Roadkill','Me & You Together Song',"I Think There's Something You Should Know",'Nothing Revealed / Everything Denied','Tonight (I Wish I Was Your Boy)','Shiny Collarbone',"If You're Too Shy (Let Me Know)",'Playing on My Mind','Having No Head','What Should I Say','Bagsy Not in Net',"Don't Worry",'Guys'] },
+      { id:'bfiafl', appleId:1850018862, title:'Being Funny in a Foreign Language', short:'Being Funny in a Foreign Language', year:2022,
+        tracks:['The 1975','Happiness','Looking for Somebody (To Love)','Part of the Band','Oh Caroline',"I'm in Love with You",'All I Need to Hear','Wintering','Human Too','About You','When We Are Together'] }
     ];
 
-    const TRACKS = [];
-    const TRACK_MAP = {};
+    const TRACKS = [], TRACK_MAP = {};
     ALBUMS.forEach(alb => alb.tracks.forEach((title, i) => {
-      const t = { id: `${alb.id}-${String(i+1).padStart(2,'0')}`, albumId: alb.id, num: i+1, title };
+      const t = { id:`${alb.id}-${String(i+1).padStart(2,'0')}`, albumId:alb.id, num:i+1, title };
       TRACKS.push(t); TRACK_MAP[t.id] = t;
     }));
 
@@ -502,21 +543,21 @@
     };
 
     const state = {
-      tab: 'home', albumId: null, libSub: null, search: '',
-      profile: store.get('t1975_profile', null), // { id, name, color }
+      tab:'home', albumId:null, libSub:null, search:'',
+      profile: store.get('t1975_profile', null),
       cloudMap: {},
       covers: { 'self-titled': DEBUT_2013_COVER, ...store.get('t1975_covers_v4', {}) },
       favorites: store.get('t1975_favs', []),
       playlists: store.get('t1975_pls', []),
       lyrics: store.get('t1975_lyrics', {}),
       recent: store.get('t1975_recent', []),
-      queue: [], currentId: null,
-      shuffle: false, repeat: 'off', autoplay: true,
-      npMode: 'queue', parsedLyrics: [], activeLyrIdx: -1,
-      pendingUploadTrackId: null, pendingBatchAlbumId: null,
-      sleepTimer: null, sleepEnd: null,
-      // Jam state
-      jamRoom: null, jamChannel: null, jamMembers: [], jamMsgs: [], ignoreRemoteUntil: 0,
+      queue:[], currentId:null,
+      shuffle:false, repeat:'off', autoplay:true,
+      npMode:'queue', parsedLyrics:[], activeLyrIdx:-1,
+      pendingUploadTrackId:null, pendingBatchAlbumId:null,
+      sleepTimer:null, sleepEnd:null,
+      jamRoom:null, jamChannel:null, jamMembers:[], jamMsgs:[], ignoreRemoteUntil:0,
+      watchVid:'', watchMsgs:[], ignoreWatchUntil:0,
       selectedColor: COLORS[0]
     };
 
@@ -541,27 +582,19 @@
     function openNowPlaying() { updateNowPlaying(); npSheet.style.transform = ''; npSheet.classList.add('open'); renderNpStage(); }
     function closeNowPlaying() { npSheet.classList.remove('open', 'dragging'); npSheet.style.transform = ''; document.getElementById('lyrUploadFab').classList.remove('show'); }
 
-    // Profile (replaces login)
+    // Profile
     function updateProfileUI() {
       const btn = document.getElementById('acctBtn');
-      if (state.profile) {
-        btn.style.background = state.profile.color;
-        btn.textContent = (state.profile.name || '?')[0].toUpperCase();
-      } else {
-        btn.style.background = '#1c1c1e';
-        btn.textContent = '75';
-      }
+      if (state.profile) { btn.style.background = state.profile.color; btn.textContent = (state.profile.name || '?')[0].toUpperCase(); }
+      else { btn.style.background = '#1c1c1e'; btn.textContent = '75'; }
     }
     function openProfileModal() {
       state.selectedColor = state.profile?.color || COLORS[0];
       document.getElementById('profName').value = state.profile?.name || '';
-      renderSwatches();
-      document.getElementById('profileModal').classList.add('open');
+      renderSwatches(); document.getElementById('profileModal').classList.add('open');
     }
     function renderSwatches() {
-      document.getElementById('profSwatches').innerHTML = COLORS.map(c =>
-        `<div class="swatch ${c === state.selectedColor ? 'sel' : ''}" style="background:${c}" onclick="state.selectedColor='${c}';renderSwatches();"></div>`
-      ).join('');
+      document.getElementById('profSwatches').innerHTML = COLORS.map(c => `<div class="swatch ${c === state.selectedColor ? 'sel' : ''}" style="background:${c}" onclick="state.selectedColor='${c}';renderSwatches();"></div>`).join('');
     }
     document.getElementById('saveProfBtn').onclick = () => {
       const name = document.getElementById('profName').value.trim();
@@ -569,12 +602,11 @@
       state.profile = { id: state.profile?.id || ('u-' + Math.random().toString(36).slice(2, 9)), name, color: state.selectedColor };
       store.set('t1975_profile', state.profile);
       document.getElementById('profileModal').classList.remove('open');
-      updateProfileUI();
-      toast(`Welcome, ${name}`);
+      updateProfileUI(); toast(`Welcome, ${name}`);
     };
     document.getElementById('acctBtn').onclick = openProfileModal;
 
-    // Fetch official album covers (with guaranteed 2013 debut URL)
+    // Covers
     async function loadOfficialCovers() {
       const ids = ALBUMS.flatMap(a => a.altAppleId ? [a.appleId, a.altAppleId] : [a.appleId]).join(',');
       let updated = false;
@@ -584,10 +616,7 @@
           const json = await res.json();
           (json.results || []).forEach(r => {
             const alb = ALBUMS.find(a => a.appleId === r.collectionId || a.altAppleId === r.collectionId);
-            if (alb && r.artworkUrl100) {
-              state.covers[alb.id] = r.artworkUrl100.replace('100x100bb', '600x600bb');
-              updated = true;
-            }
+            if (alb && r.artworkUrl100) { state.covers[alb.id] = r.artworkUrl100.replace('100x100bb', '600x600bb'); updated = true; }
           });
         }
       } catch {}
@@ -595,32 +624,24 @@
       if (updated) { store.set('t1975_covers_v4', state.covers); render(); if (state.currentId) updateNowPlaying(); }
     }
 
-    // Cloud Tracks (No login needed!)
+    // Cloud Tracks
     async function loadCloudTracks() {
       const { data, error } = await sb.from('music_tracks').select('*');
       if (error) return toast('Run the SQL update in Supabase first');
-      state.cloudMap = {};
-      (data || []).forEach(r => state.cloudMap[r.track_id] = r);
+      state.cloudMap = {}; (data || []).forEach(r => state.cloudMap[r.track_id] = r);
       render();
     }
-
     async function uploadTrackFile(trackId, file) {
       const t = TRACK_MAP[trackId]; if (!t || !file) return false;
       const ext = (file.name.split('.').pop() || 'mp3').toLowerCase().replace(/[^a-z0-9]/g, '');
       const storagePath = `${t.albumId}/${t.id}.${ext}`;
       toast(`Uploading ${t.title}...`);
-
       const { error: upErr } = await sb.storage.from(BUCKET).upload(storagePath, file, { upsert: true, contentType: file.type || 'audio/mpeg' });
       if (upErr) { toast(upErr.message); return false; }
-      const { error: dbErr } = await sb.from('music_tracks').upsert({
-        track_id: t.id, storage_path: storagePath, mime_type: file.type || 'audio/mpeg',
-        file_name: file.name, size_bytes: file.size
-      });
+      const { error: dbErr } = await sb.from('music_tracks').upsert({ track_id: t.id, storage_path: storagePath, mime_type: file.type || 'audio/mpeg', file_name: file.name, size_bytes: file.size });
       if (dbErr) { toast(dbErr.message); return false; }
-
       state.cloudMap[t.id] = { track_id: t.id, storage_path: storagePath, file_name: file.name, mime_type: file.type || 'audio/mpeg' };
-      render();
-      return true;
+      render(); return true;
     }
     async function deleteTrackCloud(trackId) {
       const row = state.cloudMap[trackId]; if (!row) return;
@@ -632,27 +653,18 @@
       toast('Removed from cloud'); closeModal(); render();
     }
     function pickUpload(trackId) { state.pendingUploadTrackId = trackId; const i = document.getElementById('singleUpload'); i.value = ''; i.click(); }
-    document.getElementById('singleUpload').onchange = async (e) => {
-      const f = e.target.files?.[0];
-      if (f && state.pendingUploadTrackId && await uploadTrackFile(state.pendingUploadTrackId, f)) toast('Uploaded ✓');
-      state.pendingUploadTrackId = null;
-    };
+    document.getElementById('singleUpload').onchange = async (e) => { const f = e.target.files?.[0]; if (f && state.pendingUploadTrackId && await uploadTrackFile(state.pendingUploadTrackId, f)) toast('Uploaded ✓'); state.pendingUploadTrackId = null; };
     function pickBatchUpload(albumId) { state.pendingBatchAlbumId = albumId; const i = document.getElementById('batchUpload'); i.value = ''; i.click(); }
     document.getElementById('batchUpload').onchange = async (e) => {
-      const files = Array.from(e.target.files || []), albId = state.pendingBatchAlbumId;
-      if (!files.length || !albId) return;
-      const albTracks = TRACKS.filter(t => t.albumId === albId);
-      let ok = 0, miss = 0;
+      const files = Array.from(e.target.files || []), albId = state.pendingBatchAlbumId; if (!files.length || !albId) return;
+      const albTracks = TRACKS.filter(t => t.albumId === albId); let ok = 0, miss = 0;
       for (const f of files) {
         const clean = norm(f.name.replace(/\.[^.]+$/, ''));
         const m = albTracks.find(t => { const nt = norm(t.title); return clean === nt || (nt.length > 3 && clean.includes(nt)); });
         if (m && await uploadTrackFile(m.id, f)) ok++; else miss++;
       }
-      toast(`Uploaded ${ok}${miss ? `, ${miss} unmatched` : ''}`);
-      state.pendingBatchAlbumId = null;
+      toast(`Uploaded ${ok}${miss ? `, ${miss} unmatched` : ''}`); state.pendingBatchAlbumId = null;
     };
-
-    // Audio URL helper (public bucket URL with signed fallback)
     async function getStreamUrl(storagePath) {
       const { data } = sb.storage.from(BUCKET).getPublicUrl(storagePath);
       if (data?.publicUrl) return data.publicUrl;
@@ -660,12 +672,11 @@
       return signed.data?.signedUrl || '';
     }
 
-    // ---- Live Jam Room (Supabase Realtime Broadcast + Presence) ----
+    // ---- Shared Live Jam Room (Music + Watch Party + Lyric Highlight) ----
     function updateJamUI() {
       const live = !!state.jamRoom;
       const tb = document.getElementById('topJamBtn');
-      tb.classList.toggle('live', live);
-      tb.textContent = live ? `Jam · ${state.jamRoom}` : 'Jam';
+      tb.classList.toggle('live', live); tb.textContent = live ? `Jam · ${state.jamRoom}` : 'Jam';
       document.getElementById('jamBotDot').classList.toggle('show', live);
       document.getElementById('npQuality').textContent = live ? `Jam ${state.jamRoom} · ${state.jamMembers.length} listening` : 'Lossless · Cloud';
     }
@@ -675,18 +686,18 @@
       if (state.jamRoom) {
         openModal(`
           <h3>Jam Room: ${esc(state.jamRoom)}</h3>
-          <p>${state.jamMembers.length} listening: <b>${state.jamMembers.map(m => esc(m.name)).join(', ') || esc(state.profile.name)}</b></p>
+          <p>${state.jamMembers.length} online: <b>${state.jamMembers.map(m => esc(m.name)).join(', ') || esc(state.profile.name)}</b></p>
           <div style="display:flex;gap:8px;">
-            <button class="am-btn" style="flex:1;color:#fff;background:rgba(255,255,255,0.14);" onclick="closeModal();openNowPlaying();setNpMode('jam');">Open Chat</button>
+            <button class="am-btn" style="flex:1;color:#fff;background:rgba(255,255,255,0.14);" onclick="closeModal();state.tab='watch';render();">Watch Tab</button>
             <button class="am-btn primary" style="flex:1;" onclick="leaveJam();closeModal();">Leave Jam</button>
           </div>
         `);
       } else {
         openModal(`
-          <h3>Listen Together</h3>
-          <p>Share a 4-letter room code with your friend to sync playback and chat live under the song.</p>
+          <h3>Listen & Watch Together</h3>
+          <p>Share a 4-letter room code to sync music, highlight lyrics, or watch YouTube movies together with live chat.</p>
           <input class="field" id="jamCodeInput" placeholder="Room code (e.g. ${rand})" value="${rand}" style="text-transform:uppercase;text-align:center;font-size:20px;letter-spacing:0.14em;font-weight:700;" maxlength="8" />
-          <button class="am-btn primary" style="width:100%;" onclick="joinJam(document.getElementById('jamCodeInput').value)">Start / Join Jam</button>
+          <button class="am-btn primary" style="width:100%;" onclick="joinJam(document.getElementById('jamCodeInput').value)">Start / Join Room</button>
         `);
       }
     }
@@ -696,25 +707,20 @@
       if (!code) return toast('Enter a room code');
       if (state.jamChannel) await sb.removeChannel(state.jamChannel);
 
-      state.jamRoom = code;
-      state.jamMsgs = [];
+      state.jamRoom = code; state.jamMsgs = []; state.watchMsgs = [];
       const ch = sb.channel(`jam-${code}`, { config: { broadcast: { self: false }, presence: { key: state.profile.id } } });
 
       ch.on('presence', { event: 'sync' }, () => {
-        const st = ch.presenceState();
-        state.jamMembers = Object.values(st).flat();
+        state.jamMembers = Object.values(ch.presenceState()).flat();
         updateJamUI();
         if (state.npMode === 'jam') renderNpStage();
+        if (state.tab === 'watch') updateWatchRoomBar();
       });
 
       ch.on('broadcast', { event: 'sync_play' }, async ({ payload }) => {
         state.ignoreRemoteUntil = Date.now() + 1200;
-        if (payload.trackId && payload.trackId !== state.currentId) {
-          await playTrack(payload.trackId, null, true);
-        }
-        if (typeof payload.time === 'number' && Math.abs(audio.currentTime - payload.time) > 1.8) {
-          audio.currentTime = payload.time;
-        }
+        if (payload.trackId && payload.trackId !== state.currentId) await playTrack(payload.trackId, null, true);
+        if (typeof payload.time === 'number' && Math.abs(audio.currentTime - payload.time) > 1.8) audio.currentTime = payload.time;
         if (payload.playing) audio.play().catch(() => {});
         else audio.pause();
       });
@@ -725,40 +731,150 @@
         else toast(`${payload.name}: ${payload.text}`);
       });
 
+      ch.on('broadcast', { event: 'lyric_pulse' }, ({ payload }) => {
+        if (payload.trackId === state.currentId && typeof payload.idx === 'number') {
+          pulseLyricEl(payload.idx, true);
+          toast(`${payload.name} highlighted a line`);
+        }
+      });
+
+      // Watch Party (YouTube movie sync + live chat)
+      ch.on('broadcast', { event: 'watch_sync' }, ({ payload }) => {
+        state.ignoreWatchUntil = Date.now() + 1400;
+        if (payload.vid && payload.vid !== state.watchVid) {
+          state.watchVid = payload.vid;
+          if (state.tab !== 'watch') { toast('Friend started a movie in Watch tab'); }
+          else { loadWatchVideo(payload.vid, false); }
+        }
+        if (watchReady && watchPlayer) {
+          try {
+            if (typeof payload.time === 'number' && Math.abs((watchPlayer.getCurrentTime() || 0) - payload.time) > 2.2) {
+              watchPlayer.seekTo(payload.time, true);
+            }
+            if (payload.playing) { audio.pause(); watchPlayer.playVideo(); }
+            else watchPlayer.pauseVideo();
+          } catch {}
+        }
+      });
+
+      ch.on('broadcast', { event: 'watch_chat' }, ({ payload }) => {
+        state.watchMsgs.push(payload);
+        if (state.tab === 'watch') renderWatchMsgs();
+        else toast(`Watch · ${payload.name}: ${payload.text}`);
+      });
+
       ch.subscribe(async (status) => {
         if (status === 'SUBSCRIBED') {
           await ch.track({ id: state.profile.id, name: state.profile.name, color: state.profile.color });
-          toast(`Joined Jam ${code}`);
-          updateJamUI();
-          closeModal();
+          toast(`Joined Room ${code}`); updateJamUI(); closeModal();
           if (state.npMode === 'jam') renderNpStage();
+          if (state.tab === 'watch') updateWatchRoomBar();
         }
       });
       state.jamChannel = ch;
     }
     async function leaveJam() {
       if (state.jamChannel) await sb.removeChannel(state.jamChannel);
-      state.jamChannel = null; state.jamRoom = null; state.jamMembers = []; state.jamMsgs = [];
+      state.jamChannel = null; state.jamRoom = null; state.jamMembers = []; state.jamMsgs = []; state.watchMsgs = [];
       updateJamUI();
       if (state.npMode === 'jam') renderNpStage();
-      toast('Left Jam');
+      if (state.tab === 'watch') { updateWatchRoomBar(); renderWatchMsgs(); }
+      toast('Left room');
     }
     function broadcastSync(playingOverride = null) {
       if (!state.jamChannel || Date.now() < state.ignoreRemoteUntil || !state.currentId) return;
-      state.jamChannel.send({
-        type: 'broadcast', event: 'sync_play',
-        payload: { trackId: state.currentId, time: audio.currentTime || 0, playing: playingOverride !== null ? playingOverride : !audio.paused }
-      });
+      state.jamChannel.send({ type:'broadcast', event:'sync_play', payload:{ trackId:state.currentId, time:audio.currentTime||0, playing: playingOverride !== null ? playingOverride : !audio.paused } });
     }
     function sendJamChat() {
-      const inp = document.getElementById('jamChatInput');
-      const text = (inp?.value || '').trim();
+      const inp = document.getElementById('jamChatInput'), text = (inp?.value || '').trim();
       if (!text || !state.jamChannel || !state.profile) return;
-      const msg = { name: state.profile.name, color: state.profile.color, id: state.profile.id, text, song: TRACK_MAP[state.currentId]?.title || '', ts: Date.now() };
-      state.jamMsgs.push(msg);
-      state.jamChannel.send({ type: 'broadcast', event: 'chat', payload: msg });
-      inp.value = '';
-      renderNpStage();
+      const msg = { name:state.profile.name, color:state.profile.color, id:state.profile.id, text, song:TRACK_MAP[state.currentId]?.title || '', ts:Date.now() };
+      state.jamMsgs.push(msg); state.jamChannel.send({ type:'broadcast', event:'chat', payload:msg });
+      inp.value = ''; renderNpStage();
+    }
+
+    // ---- Watch Party (YouTube Jamming) ----
+    let watchPlayer = null, watchReady = false, watchPendingVid = null;
+    function extractYtId(raw) {
+      if (!raw) return null;
+      const s = raw.trim();
+      if (/^[a-zA-Z0-9_-]{11}$/.test(s)) return s;
+      for (const re of [/[?&]v=([a-zA-Z0-9_-]{11})/, /youtu\.be\/([a-zA-Z0-9_-]{11})/, /embed\/([a-zA-Z0-9_-]{11})/, /shorts\/([a-zA-Z0-9_-]{11})/, /live\/([a-zA-Z0-9_-]{11})/]) {
+        const m = s.match(re); if (m) return m[1];
+      }
+      return null;
+    }
+    function loadWatchVideo(vid, broadcast = true) {
+      if (!vid) return;
+      state.watchVid = vid;
+      audio.pause();
+      const ph = document.getElementById('watchPlaceholder'); if (ph) ph.style.display = 'none';
+      if (watchPlayer && watchReady) {
+        try { watchPlayer.loadVideoById({ videoId: vid, startSeconds: 0 }); watchPlayer.playVideo(); } catch {}
+      } else if (window.YT && window.YT.Player && document.getElementById('watchYtMount')) {
+        watchPlayer = new YT.Player('watchYtMount', {
+          height: '100%', width: '100%', videoId: vid,
+          playerVars: { autoplay: 1, controls: 1, modestbranding: 1, rel: 0, playsinline: 1, enablejsapi: 1, origin: location.origin },
+          events: {
+            onReady: (e) => {
+              watchReady = true;
+              try {
+                const ifr = e.target.getIframe();
+                ifr.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+                ifr.setAttribute('allow', 'autoplay; encrypted-media; fullscreen; picture-in-picture');
+              } catch {}
+            },
+            onStateChange: (e) => {
+              if (!state.jamChannel || Date.now() < state.ignoreWatchUntil) return;
+              if (e.data === YT.PlayerState.PLAYING) {
+                audio.pause();
+                state.jamChannel.send({ type:'broadcast', event:'watch_sync', payload:{ vid: state.watchVid, time: watchPlayer.getCurrentTime() || 0, playing: true } });
+              } else if (e.data === YT.PlayerState.PAUSED) {
+                state.jamChannel.send({ type:'broadcast', event:'watch_sync', payload:{ vid: state.watchVid, time: watchPlayer.getCurrentTime() || 0, playing: false } });
+              }
+            },
+            onError: () => toast('This YouTube video blocks embedded playback')
+          }
+        });
+      } else {
+        watchPendingVid = vid;
+      }
+      if (broadcast && state.jamChannel) {
+        state.jamChannel.send({ type:'broadcast', event:'watch_sync', payload:{ vid, time: 0, playing: true } });
+      }
+    }
+    window.onYouTubeIframeAPIReady = () => {
+      if (watchPendingVid && state.tab === 'watch') { const v = watchPendingVid; watchPendingVid = null; loadWatchVideo(v, false); }
+    };
+    function submitWatchUrl() {
+      const inp = document.getElementById('watchUrlIn');
+      const vid = extractYtId(inp?.value || '');
+      if (!vid) return toast('Paste a valid YouTube link or video ID');
+      loadWatchVideo(vid, true);
+      toast(state.jamRoom ? `Synced to Room ${state.jamRoom}` : 'Loaded video');
+    }
+    function updateWatchRoomBar() {
+      const el = document.getElementById('watchRoomBar'); if (!el) return;
+      el.innerHTML = state.jamRoom
+        ? `<div class="jam-members"><span class="jam-dot"></span>Room <b>${esc(state.jamRoom)}</b> · ${state.jamMembers.length} watching</div><button class="am-btn sm" style="padding:4px 10px;font-size:11px;" onclick="leaveJam()">Leave</button>`
+        : `<span style="color:var(--muted);">Solo mode — join a room to watch in sync</span><button class="am-btn primary" style="padding:5px 12px;font-size:12px;border-radius:999px;" onclick="openJamModal()">Join</button>`;
+    }
+    function renderWatchMsgs() {
+      const box = document.getElementById('watchChatMsgs'); if (!box) return;
+      box.innerHTML = state.watchMsgs.length
+        ? state.watchMsgs.map(m => `<div class="jam-msg ${m.id === state.profile?.id ? 'me' : ''}"><div class="jam-av" style="background:${esc(m.color)}">${esc((m.name||'?')[0].toUpperCase())}</div><div class="jam-bubble"><div class="jam-meta">${esc(m.name)}</div>${esc(m.text)}</div></div>`).join('')
+        : `<div class="empty" style="padding:18px;">${state.jamRoom ? 'Say hi and watch together!' : 'Join a room to chat live while watching.'}</div>`;
+      box.scrollTop = box.scrollHeight;
+    }
+    function sendWatchChat() {
+      const inp = document.getElementById('watchChatIn'), text = (inp?.value || '').trim();
+      if (!text) return;
+      if (!state.profile) return openProfileModal();
+      const msg = { name: state.profile.name, color: state.profile.color, id: state.profile.id, text, ts: Date.now() };
+      state.watchMsgs.push(msg);
+      if (state.jamChannel) state.jamChannel.send({ type:'broadcast', event:'watch_chat', payload: msg });
+      else toast('Join a room so your friend sees this');
+      inp.value = ''; renderWatchMsgs();
     }
 
     // Upload .lrc Lyrics File
@@ -793,7 +909,7 @@
       return out;
     }
 
-    // Playback
+    // Playback (Cloud MP3s)
     async function playTrack(trackId, customQueue = null, fromRemote = false) {
       const t = TRACK_MAP[trackId]; if (!t) return;
       const row = state.cloudMap[trackId];
@@ -825,7 +941,7 @@
           navigator.mediaSession.setActionHandler('nexttrack', () => playNext(true));
         }
       } catch { toast('Tap play to start'); }
-      render();
+      if (state.tab !== 'watch') render();
     }
 
     function playablePool() { const q = state.queue.filter(id => !!state.cloudMap[id]); return q.length ? q : Object.keys(state.cloudMap); }
@@ -937,8 +1053,25 @@
       }
     }
 
-    function seekLyric(idx) { const l = state.parsedLyrics[idx]; if (!l) return; state.activeLyrIdx = idx; if (l.t != null) { audio.currentTime = l.t; broadcastSync(); } highlightLyric(idx); }
-    function highlightLyric(idx) { document.querySelectorAll('.lyr-line').forEach((el, i) => { el.classList.toggle('active', i === idx); el.classList.toggle('near', Math.abs(i - idx) === 1); }); const a = document.querySelector('.lyr-line.active'); if (a) a.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+    function pulseLyricEl(idx, scrollTo = false) {
+      const el = document.querySelectorAll('.lyr-line')[idx]; if (!el) return;
+      el.classList.remove('jam-pulse'); void el.offsetWidth; el.classList.add('jam-pulse');
+      if (scrollTo && state.npMode === 'lyrics') el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      setTimeout(() => el.classList.remove('jam-pulse'), 2500);
+    }
+    function seekLyric(idx) {
+      const l = state.parsedLyrics[idx]; if (!l) return;
+      state.activeLyrIdx = idx;
+      if (l.t != null) { audio.currentTime = l.t; broadcastSync(); }
+      highlightLyric(idx); pulseLyricEl(idx, false);
+      if (state.jamChannel && state.profile) {
+        state.jamChannel.send({ type:'broadcast', event:'lyric_pulse', payload:{ trackId: state.currentId, idx, name: state.profile.name } });
+      }
+    }
+    function highlightLyric(idx) {
+      document.querySelectorAll('.lyr-line').forEach((el, i) => { el.classList.toggle('active', i === idx); el.classList.toggle('near', Math.abs(i - idx) === 1); });
+      const a = document.querySelector('.lyr-line.active'); if (a) a.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
 
     // Touch Gestures
     function setupGestures() {
@@ -1044,6 +1177,39 @@
     function render() {
       document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === state.tab));
       document.getElementById('topPill').style.display = (state.tab === 'library' && !state.libSub) ? 'flex' : 'none';
+      content.classList.toggle('watch-active', state.tab === 'watch');
+
+      // Reset Watch player reference if leaving watch tab
+      if (state.tab !== 'watch') { watchPlayer = null; watchReady = false; }
+
+      if (state.tab === 'watch') {
+        document.getElementById('pageTitle').textContent = 'Watch';
+        content.innerHTML = `<div class="watch-screen">
+          <div class="watch-url-row">
+            <input class="watch-url-in" id="watchUrlIn" placeholder="Paste YouTube movie / video link..." value="${state.watchVid ? `https://youtu.be/${state.watchVid}` : ''}" onkeydown="if(event.key==='Enter')submitWatchUrl()" />
+            <button class="am-btn primary" style="padding:10px 14px;border-radius:12px;font-size:14px;" onclick="submitWatchUrl()">Load</button>
+          </div>
+          <div class="watch-player-wrap">
+            <div id="watchYtMount"></div>
+            <div class="watch-placeholder" id="watchPlaceholder" style="${state.watchVid ? 'display:none;' : ''}">
+              <strong>YouTube Watch Party</strong>
+              <span>Paste any YouTube link above to watch together in sync and chat live below.</span>
+            </div>
+          </div>
+          <div class="watch-room-bar" id="watchRoomBar"></div>
+          <div class="watch-chat">
+            <div class="watch-chat-msgs" id="watchChatMsgs"></div>
+            <div class="jam-input-row">
+              <input class="jam-input" id="watchChatIn" placeholder="Chat about what you're watching..." onkeydown="if(event.key==='Enter')sendWatchChat()" />
+              <button class="am-btn primary" style="padding:9px 14px;border-radius:999px;font-size:14px;" onclick="sendWatchChat()">Send</button>
+            </div>
+          </div>
+        </div>`;
+        updateWatchRoomBar();
+        renderWatchMsgs();
+        if (state.watchVid) loadWatchVideo(state.watchVid, false);
+        return;
+      }
 
       if (state.tab === 'albums' && state.albumId) {
         const a = albumOf(state.albumId), list = TRACKS.filter(t => t.albumId === a.id), ids = list.map(t => t.id), up = list.filter(t => state.cloudMap[t.id]).length;
@@ -1064,7 +1230,7 @@
 
       if (state.tab === 'home') {
         const recentItems = state.recent.length ? state.recent.map(id => TRACK_MAP[id]).filter(Boolean) : ALBUMS;
-        content.innerHTML = `<div class="sec-head" style="margin-top:6px;"><div class="sec-title">Top Picks for You</div></div><div class="h-scroll"><div class="pick-card heavy" onclick="playHeavyRotation()"><div class="pick-top">music</div><div class="pick-center">Heavy<br>Rotation</div><div class="pick-bot"><div class="pick-eyebrow">Made for You</div><div class="pick-desc">The 1975 · ${Object.keys(state.cloudMap).length} songs ready</div></div></div>${ALBUMS.map(a => { const url = coverUrl(a.id); return `<div class="pick-card album-pick" onclick="openAlbum('${a.id}')">${url ? `<img class="bg-art" src="${esc(url)}" alt="">` : ''}<div class="pick-scrim"></div><div class="pick-top">${a.year}</div><div class="pick-bot"><div class="pick-eyebrow">Album</div><div class="pick-name">${esc(a.short)}</div><div class="pick-desc">The 1975</div></div></div>`; }).join('')}</div><div class="sec-head"><div class="sec-title" onclick="state.tab='albums';render();" style="cursor:pointer;">Recently Played <span class="chev">›</span></div></div><div class="h-scroll">${recentItems.map(item => { const isT = !!item.albumId, a = albumOf(isT ? item.albumId : item.id), fav = isT ? state.favorites.includes(item.id) : false; return `<div class="sq-card" onclick="${isT ? `playTrack('${item.id}')` : `openAlbum('${a.id}')`}">${artHTML(a.id)}<div class="sq-label">${esc(isT ? item.title : a.short)}${fav ? '<span class="star-gold">★</span>' : ''}</div></div>`; }).join('')}</div>`;
+        content.innerHTML = `<div class="sec-head" style="margin-top:6px;"><div class="sec-title">Top Picks for You</div></div><div class="h-scroll"><div class="pick-card heavy" onclick="playHeavyRotation()"><div class="pick-top">music</div><div class="pick-center">Heavy<br>Rotation</div><div class="pick-bot"><div class="pick-eyebrow">Made for You</div><div class="pick-desc">The 1975 · ${Object.keys(state.cloudMap).length} songs ready</div></div></div>${ALBUMS.map(a => { const url = coverUrl(a.id); return `<div class="pick-card album-pick" onclick="openAlbum('${a.id}')">${url ? `<img class="bg-art" src="${esc(url)}" alt="">` : ''}<div class="pick-scrim"></div><div class="pick-top">${a.year}</div><div class="pick-bot"><div class="pick-eyebrow">Album</div><div class="pick-name">${esc(a.short)}</div><div class="pick-desc">The 1975</div></div></div>`; }).join('')}</div><div class="sec-head"><div class="sec-title" onclick="state.tab='albums';render();" style="cursor:pointer;">Recently Played <span class="chev">›</span></div></div><div class="h-scroll">${recentItems.map(item => { const isT = !!item.albumId, a = albumOf(isT ? item.albumId : item.id), fav = isT ? state.favorites.includes(item.id) : false; return `<div class="sq-card" onclick="${isT ? `playTrack('${item.id}')` : `openAlbum('${a.id}')`}">${artHTML(a.id)}<div class="sq-label">${esc(isT ? item.title : a.short)}${fav ? '<span class="star-gold">★</span>' : ''}</div></div>`; }).join('')}</div>`;
       } else if (state.tab === 'albums') {
         content.innerHTML = `<div class="grid-2">${ALBUMS.map(a => { const up = TRACKS.filter(t => t.albumId === a.id && state.cloudMap[t.id]).length; return `<div class="sq-card" onclick="openAlbum('${a.id}')">${artHTML(a.id)}<div class="sq-label" style="font-weight:500;">${esc(a.short)}</div><div class="sq-sub">${a.year} · ${up}/${a.tracks.length}</div></div>`; }).join('')}</div>`;
       } else if (state.tab === 'eras') {
