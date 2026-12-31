@@ -1,0 +1,151 @@
+name: Build The 1975 Android APK
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'index.html'
+      - 'icon.png'
+      - '.github/workflows/build-apk.yml'
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Prepare web assets
+        run: |
+          mkdir -p www
+          cp index.html www/index.html
+          if [ -f icon.png ]; then
+            cp icon.png www/icon.png
+          fi
+
+      - name: Initialize Capacitor Android project
+        run: |
+          npm init -y
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+          cat << 'EOF' > capacitor.config.json
+          {
+            "appId": "com.dispenserr.the1975",
+            "appName": "The 1975",
+            "webDir": "www",
+            "server": {
+              "androidScheme": "https"
+            },
+            "android": {
+              "allowMixedContent": true,
+              "captureInput": true
+            }
+          }
+          EOF
+          npx cap add android
+          npx cap sync android
+
+      - name: Configure MainActivity for smooth autoplay & storage
+        run: |
+          cat << 'EOF' > android/app/src/main/java/com/dispenserr/the1975/MainActivity.java
+          package com.dispenserr.the1975;
+
+          import android.os.Bundle;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {
+              @Override
+              public void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  WebView webView = getBridge().getWebView();
+                  if (webView != null) {
+                      WebSettings settings = webView.getSettings();
+                      settings.setMediaPlaybackRequiresUserGesture(false);
+                      settings.setDomStorageEnabled(true);
+                      settings.setDatabaseEnabled(true);
+                  }
+              }
+          }
+          EOF
+
+      - name: Update AndroidManifest permissions & hardware acceleration
+        run: |
+          python3 - << 'EOF'
+          path = "android/app/src/main/AndroidManifest.xml"
+          with open(path, "r") as f:
+              xml = f.read()
+
+          perms = [
+              '<uses-permission android:name="android.permission.INTERNET" />',
+              '<uses-permission android:name="android.permission.WAKE_LOCK" />',
+              '<uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />'
+          ]
+          for p in perms:
+              if p not in xml:
+                  xml = xml.replace("<application", f"    {p}\n\n    <application", 1)
+
+          if 'android:hardwareAccelerated=' not in xml:
+              xml = xml.replace("<application", '<application android:hardwareAccelerated="true"', 1)
+
+          with open(path, "w") as f:
+              f.write(xml)
+          EOF
+
+      - name: Generate Android app icons from icon.png
+        run: |
+          if [ -f icon.png ]; then
+            python3 -m pip install -q pillow
+            python3 - << 'EOF'
+            from PIL import Image, ImageDraw
+            import os
+
+            src = Image.open("icon.png").convert("RGBA")
+            sizes = {
+                "mipmap-mdpi": 48,
+                "mipmap-hdpi": 72,
+                "mipmap-xhdpi": 96,
+                "mipmap-xxhdpi": 144,
+                "mipmap-xxxhdpi": 192,
+            }
+            for folder, sz in sizes.items():
+                out_dir = os.path.join("android/app/src/main/res", folder)
+                os.makedirs(out_dir, exist_ok=True)
+                img = src.resize((sz, sz), Image.LANCZOS)
+                img.save(os.path.join(out_dir, "ic_launcher.png"))
+                img.save(os.path.join(out_dir, "ic_launcher_foreground.png"))
+
+                mask = Image.new("L", (sz, sz), 0)
+                draw = ImageDraw.Draw(mask)
+                draw.ellipse((0, 0, sz - 1, sz - 1), fill=255)
+                rnd = Image.new("RGBA", (sz, sz), (0, 0, 0, 0))
+                rnd.paste(img, (0, 0), mask)
+                rnd.save(os.path.join(out_dir, "ic_launcher_round.png"))
+            EOF
+          fi
+
+      - name: Build Debug APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: The1975-Music-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
