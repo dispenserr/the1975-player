@@ -294,7 +294,7 @@
     .q-item-s { font-size: 13px; color: rgba(255,255,255,0.58); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .q-grip { color: rgba(255,255,255,0.34); font-size: 18px; }
 
-    /* Jam Chat (shared styling for song chat + watch party chat) */
+    /* Jam Chat */
     .jam-panel { display: flex; flex-direction: column; height: 100%; min-height: 220px; }
     .jam-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border-radius: 14px; background: rgba(255,255,255,0.1); margin-bottom: 10px; flex-shrink: 0; }
     .jam-members { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; }
@@ -624,11 +624,20 @@
       if (updated) { store.set('t1975_covers_v4', state.covers); render(); if (state.currentId) updateNowPlaying(); }
     }
 
-    // Cloud Tracks
+    // Cloud Tracks + Cloud Lyrics (shared with everyone!)
     async function loadCloudTracks() {
       const { data, error } = await sb.from('music_tracks').select('*');
       if (error) return toast('Run the SQL update in Supabase first');
-      state.cloudMap = {}; (data || []).forEach(r => state.cloudMap[r.track_id] = r);
+      state.cloudMap = {};
+      (data || []).forEach(r => {
+        state.cloudMap[r.track_id] = r;
+        if (r.lyrics_text) state.lyrics[r.track_id] = r.lyrics_text;
+      });
+      store.set('t1975_lyrics', state.lyrics);
+      if (state.currentId) {
+        state.parsedLyrics = parseLyrics(state.lyrics[state.currentId] || '');
+        if (state.npMode === 'lyrics') renderNpStage();
+      }
       render();
     }
     async function uploadTrackFile(trackId, file) {
@@ -638,9 +647,9 @@
       toast(`Uploading ${t.title}...`);
       const { error: upErr } = await sb.storage.from(BUCKET).upload(storagePath, file, { upsert: true, contentType: file.type || 'audio/mpeg' });
       if (upErr) { toast(upErr.message); return false; }
-      const { error: dbErr } = await sb.from('music_tracks').upsert({ track_id: t.id, storage_path: storagePath, mime_type: file.type || 'audio/mpeg', file_name: file.name, size_bytes: file.size });
+      const { error: dbErr } = await sb.from('music_tracks').upsert({ track_id: t.id, storage_path: storagePath, mime_type: file.type || 'audio/mpeg', file_name: file.name, size_bytes: file.size, lyrics_text: state.lyrics[t.id] || null });
       if (dbErr) { toast(dbErr.message); return false; }
-      state.cloudMap[t.id] = { track_id: t.id, storage_path: storagePath, file_name: file.name, mime_type: file.type || 'audio/mpeg' };
+      state.cloudMap[t.id] = { track_id: t.id, storage_path: storagePath, file_name: file.name, mime_type: file.type || 'audio/mpeg', lyrics_text: state.lyrics[t.id] || null };
       render(); return true;
     }
     async function deleteTrackCloud(trackId) {
@@ -738,19 +747,16 @@
         }
       });
 
-      // Watch Party (YouTube movie sync + live chat)
       ch.on('broadcast', { event: 'watch_sync' }, ({ payload }) => {
         state.ignoreWatchUntil = Date.now() + 1400;
         if (payload.vid && payload.vid !== state.watchVid) {
           state.watchVid = payload.vid;
-          if (state.tab !== 'watch') { toast('Friend started a movie in Watch tab'); }
-          else { loadWatchVideo(payload.vid, false); }
+          if (state.tab !== 'watch') toast('Friend started a movie in Watch tab');
+          else loadWatchVideo(payload.vid, false);
         }
         if (watchReady && watchPlayer) {
           try {
-            if (typeof payload.time === 'number' && Math.abs((watchPlayer.getCurrentTime() || 0) - payload.time) > 2.2) {
-              watchPlayer.seekTo(payload.time, true);
-            }
+            if (typeof payload.time === 'number' && Math.abs((watchPlayer.getCurrentTime() || 0) - payload.time) > 2.2) watchPlayer.seekTo(payload.time, true);
             if (payload.playing) { audio.pause(); watchPlayer.playVideo(); }
             else watchPlayer.pauseVideo();
           } catch {}
@@ -806,8 +812,7 @@
     }
     function loadWatchVideo(vid, broadcast = true) {
       if (!vid) return;
-      state.watchVid = vid;
-      audio.pause();
+      state.watchVid = vid; audio.pause();
       const ph = document.getElementById('watchPlaceholder'); if (ph) ph.style.display = 'none';
       if (watchPlayer && watchReady) {
         try { watchPlayer.loadVideoById({ videoId: vid, startSeconds: 0 }); watchPlayer.playVideo(); } catch {}
@@ -836,9 +841,7 @@
             onError: () => toast('This YouTube video blocks embedded playback')
           }
         });
-      } else {
-        watchPendingVid = vid;
-      }
+      } else { watchPendingVid = vid; }
       if (broadcast && state.jamChannel) {
         state.jamChannel.send({ type:'broadcast', event:'watch_sync', payload:{ vid, time: 0, playing: true } });
       }
@@ -847,8 +850,7 @@
       if (watchPendingVid && state.tab === 'watch') { const v = watchPendingVid; watchPendingVid = null; loadWatchVideo(v, false); }
     };
     function submitWatchUrl() {
-      const inp = document.getElementById('watchUrlIn');
-      const vid = extractYtId(inp?.value || '');
+      const vid = extractYtId(document.getElementById('watchUrlIn')?.value || '');
       if (!vid) return toast('Paste a valid YouTube link or video ID');
       loadWatchVideo(vid, true);
       toast(state.jamRoom ? `Synced to Room ${state.jamRoom}` : 'Loaded video');
@@ -877,7 +879,7 @@
       inp.value = ''; renderWatchMsgs();
     }
 
-    // Upload .lrc Lyrics File
+    // Upload & Sync .lrc Lyrics File to Cloud
     function pickLrcUpload() { if (!state.currentId) return toast('Play a song first'); const i = document.getElementById('lrcUpload'); i.value = ''; i.click(); }
     document.getElementById('lrcUpload').onchange = async (e) => {
       const f = e.target.files?.[0]; if (!f || !state.currentId) return;
@@ -886,13 +888,25 @@
         if (!parsed.length) return toast('No readable lyrics found in file');
         state.lyrics[state.currentId] = text; store.set('t1975_lyrics', state.lyrics);
         state.parsedLyrics = parsed; state.activeLyrIdx = 0; state.npMode = 'lyrics';
-        renderNpStage(); toast(`Loaded ${parsed.length} lines from ${f.name}`);
+        renderNpStage();
+        if (state.cloudMap[state.currentId]) {
+          const { error } = await sb.from('music_tracks').update({ lyrics_text: text }).eq('track_id', state.currentId);
+          if (error) toast('Saved locally only: ' + error.message);
+          else { state.cloudMap[state.currentId].lyrics_text = text; toast(`Synced ${parsed.length} lines to cloud ✓`); }
+        } else {
+          toast(`Loaded ${parsed.length} lines locally`);
+        }
       } catch { toast('Could not read .lrc file'); }
     };
-    function removeCurrentLyrics() {
+    async function removeCurrentLyrics() {
       if (!state.currentId) return;
-      delete state.lyrics[state.currentId]; store.set('t1975_lyrics', state.lyrics);
-      state.parsedLyrics = []; state.activeLyrIdx = -1; renderNpStage(); closeModal(); toast('Lyrics removed');
+      const tid = state.currentId;
+      delete state.lyrics[tid]; store.set('t1975_lyrics', state.lyrics);
+      if (state.cloudMap[tid]) {
+        await sb.from('music_tracks').update({ lyrics_text: null }).eq('track_id', tid);
+        state.cloudMap[tid].lyrics_text = null;
+      }
+      state.parsedLyrics = []; state.activeLyrIdx = -1; renderNpStage(); closeModal(); toast('Lyrics removed from cloud');
     }
     function parseLyrics(raw) {
       if (!raw || !raw.trim()) return [];
@@ -909,7 +923,7 @@
       return out;
     }
 
-    // Playback (Cloud MP3s)
+    // Playback
     async function playTrack(trackId, customQueue = null, fromRemote = false) {
       const t = TRACK_MAP[trackId]; if (!t) return;
       const row = state.cloudMap[trackId];
@@ -922,7 +936,9 @@
       store.set('t1975_recent', state.recent);
 
       const alb = albumOf(t.albumId);
-      state.parsedLyrics = parseLyrics(state.lyrics[trackId] || '');
+      const lyrSource = row.lyrics_text || state.lyrics[trackId] || '';
+      if (row.lyrics_text) { state.lyrics[trackId] = row.lyrics_text; store.set('t1975_lyrics', state.lyrics); }
+      state.parsedLyrics = parseLyrics(lyrSource);
       state.activeLyrIdx = state.parsedLyrics.length ? 0 : -1;
       updateNowPlaying();
 
@@ -1142,7 +1158,7 @@
         <div style="display:flex;flex-direction:column;gap:8px;">
           <button class="am-btn sm" onclick="closeModal();openJamModal()">Start / Join Jam</button>
           <button class="am-btn sm" onclick="closeModal();pickUpload('${t.id}')">↑ ${up ? 'Replace' : 'Upload'} MP3</button>
-          <button class="am-btn sm" onclick="closeModal();pickLrcUpload()">↑ ${hasLyr ? 'Replace' : 'Upload'} .lrc Lyrics File</button>
+          <button class="am-btn sm" onclick="closeModal();pickLrcUpload()">↑ ${hasLyr ? 'Replace' : 'Upload'} .lrc Lyrics (Cloud)</button>
           ${hasLyr ? `<button class="am-btn sm" style="color:#ff8a8a;" onclick="removeCurrentLyrics()">Remove Lyrics</button>` : ''}
           <button class="am-btn sm" onclick="closeModal();openAddToPlaylist('${t.id}')">Add to Playlist</button>
           <button class="am-btn sm" onclick="closeModal();openSleepModal()">Sleep Timer</button>
@@ -1179,7 +1195,6 @@
       document.getElementById('topPill').style.display = (state.tab === 'library' && !state.libSub) ? 'flex' : 'none';
       content.classList.toggle('watch-active', state.tab === 'watch');
 
-      // Reset Watch player reference if leaving watch tab
       if (state.tab !== 'watch') { watchPlayer = null; watchReady = false; }
 
       if (state.tab === 'watch') {
@@ -1256,7 +1271,7 @@
     document.querySelectorAll('.tab-btn').forEach(b => b.onclick = () => { state.tab = b.dataset.tab; if (state.tab !== 'albums') state.albumId = null; if (state.tab !== 'library') state.libSub = null; render(); });
     document.getElementById('topJamBtn').onclick = openJamModal;
     document.getElementById('pillPlusBtn').onclick = () => openAddToPlaylist('');
-    document.getElementById('pillSyncBtn').onclick = async () => { await loadCloudTracks(); toast('Synced cloud library'); };
+    document.getElementById('pillSyncBtn').onclick = async () => { await loadCloudTracks(); toast('Synced cloud library & lyrics'); };
     document.getElementById('openNpBtn').onclick = openNowPlaying;
     document.getElementById('closeNpBtn').onclick = closeNowPlaying;
     document.getElementById('miniPrevBtn').onclick = playPrev;
